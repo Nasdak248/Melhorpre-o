@@ -132,7 +132,7 @@ class GoogleFlights:
                            'data_voo': departure.isoformat()})
         offers.sort(key=lambda item: Decimal(item['preco']))
         from datetime import datetime, timezone
-        result = {'ofertas': offers[:30], 'origem': origin, 'destino': destination, 'moeda': 'BRL',
+        result = {'ofertas': offers[:6], 'origem': origin, 'destino': destination, 'moeda': 'BRL',
                   'consultado_em': datetime.now(timezone.utc).isoformat(), 'url_busca': url,
                   'fonte': 'Google Voos · leitura não oficial', 'cache': False}
         with _cache_lock:
