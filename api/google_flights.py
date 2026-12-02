@@ -26,7 +26,7 @@ class GoogleFlights:
         params = query.params()
         url = 'https://www.google.com/travel/flights?' + urlencode(params)
         try:
-            response = requests.get('https://www.google.com/travel/flights', params=params, timeout=20)
+            response = requests.get('https://www.google.com/travel/flights', params=params, timeout=20, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36', 'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'})
             response.raise_for_status()
             if 'consent.google.com' in response.url or 'sorry' in response.url:
                 raise FreeSearchError('A fonte gratuita pediu verificação. Abra a busca no Google Voos.')
@@ -35,8 +35,12 @@ class GoogleFlights:
             rows = parse(response.text)
         except FreeSearchError:
             raise
-        except Exception:
-            raise FreeSearchError('Não foi possível ler preços da fonte gratuita agora. Ela pode estar bloqueando consultas ou ter mudado a página. Tente novamente mais tarde ou abra o Google Voos.') from None
+        except requests.HTTPError:
+            raise FreeSearchError('A fonte gratuita recusou a consulta (HTTP %s). Tente novamente mais tarde ou abra o Google Voos.' % response.status_code) from None
+        except requests.RequestException as exc:
+            raise FreeSearchError('Falha de comunicação com a fonte gratuita (%s). Tente novamente mais tarde.' % type(exc).__name__) from None
+        except Exception as exc:
+            raise FreeSearchError('A página da fonte gratuita não trouxe preços legíveis (%s). Tente novamente mais tarde ou abra o Google Voos.' % type(exc).__name__) from None
         offers = []
         seen = set()
         for flight in rows:
