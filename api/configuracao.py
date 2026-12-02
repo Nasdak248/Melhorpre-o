@@ -11,7 +11,7 @@ def flags():
     except ValueError:
         keys = ()
     return {'painel': bool(os.getenv('ADMIN_TOKEN')), 'banco_configurado': bool(os.getenv('DATABASE_URL')),
-            'provedor': provider_name(), 'tarifas_configuradas': bool(keys) and all(os.getenv(k) for k in keys)}
+            'provedor': provider_name(), 'tarifas_configuradas': provider_name() == 'google' or (bool(keys) and all(os.getenv(k) for k in keys))}
 
 class handler(API):
     def do_GET(self):

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import requests
 from api.amadeus import Amadeus
+from api.google_flights import GoogleFlights
 
 class ProviderError(RuntimeError):
     pass
@@ -50,15 +51,17 @@ class SerpApi:
         return min(offers) if offers else None
 
 def provider_name():
-    return os.getenv('FLIGHT_PROVIDER', 'serpapi').lower()
+    return os.getenv('FLIGHT_PROVIDER', 'google').lower()
 
 def required_credentials():
     name = provider_name()
+    if name == 'google':
+        return ()
     if name == 'serpapi':
         return ('SERPAPI_API_KEY',)
     if name == 'amadeus':
         return ('AMADEUS_CLIENT_ID', 'AMADEUS_CLIENT_SECRET')
-    raise ValueError('FLIGHT_PROVIDER deve ser serpapi ou amadeus.')
+    raise ValueError('FLIGHT_PROVIDER deve ser google, serpapi ou amadeus.')
 
 class LegacyAmadeus:
     def __init__(self):
@@ -74,4 +77,6 @@ class LegacyAmadeus:
 
 def get_provider():
     required_credentials()
+    if provider_name() == 'google':
+        return GoogleFlights()
     return SerpApi() if provider_name() == 'serpapi' else LegacyAmadeus()

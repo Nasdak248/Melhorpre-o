@@ -28,4 +28,7 @@ class handler(API):
             if not 2 <= len(keyword) <= 60:
                 raise ValueError('Digite entre 2 e 60 caracteres.')
             return suggestions(keyword)
-        self.dispatch(action)
+        try:
+            self.reply(200, action())
+        except ValueError as exc:
+            self.reply(400, {'error': str(exc)})

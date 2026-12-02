@@ -80,7 +80,7 @@ const pendingQuotes=new Set();
 async function quote(route){
  if(demoMode){notify('A demonstração não consulta tarifas reais. Conecte a conta de preços primeiro.');return;}
  if(pendingQuotes.has(route.id))return;
- if(!confirm('Esta consulta usa 1 busca de calendário na sua conta SerpApi. Consultar agora?'))return;
+
  pendingQuotes.add(route.id);notify('Consultando o calendário de preços...');
  try{
   const result=await api('consulta',{method:'POST',body:JSON.stringify({rota_id:route.id})});
@@ -147,11 +147,11 @@ async function configuration(){
   const config=await response.json();
   if(demoMode)return;
   $('#setup').hidden=config.painel&&config.banco_configurado&&config.tarifas_configuradas;
-  $('#setup-summary').textContent='A interface está publicada. Para buscar e salvar preços reais, conclua as conexões abaixo.';
+  $('#setup-summary').textContent='A busca gratuita já funciona sem conta de API. Para guardar rotas e histórico, conecte seu banco e defina o acesso administrativo.';
   const steps=[
    [config.painel,'Definir ADMIN_TOKEN na Vercel: será sua senha de acesso ao painel.'],
    [config.banco_configurado,'Definir DATABASE_URL na Vercel: conexão PostgreSQL para guardar rotas e histórico.'],
-   [config.tarifas_configuradas,'Criar conta SerpApi e definir SERPAPI_API_KEY; use FLIGHT_PROVIDER=serpapi.'],
+
   ];
   $('#setup-items').replaceChildren(...steps.map(([ok,label])=>element('li',(ok?'✓ Configurado: ':'Pendente: ')+label)));
  }catch(error){$('#setup').hidden=false;$('#setup-summary').textContent='Não foi possível verificar a configuração. Tente atualizar a página.';}
@@ -163,3 +163,30 @@ $('#init-db').onclick=async()=>{
 };
 configuration();
 if(token)load();
+
+$('#search-date').value=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+$('#search-date').min=new Date().toISOString().slice(0,10);
+for(const [inputId,listId] of [['search-origin','search-origins'],['search-destination','search-destinations']]){
+ let timer, sequence=0;
+ $('#'+inputId).oninput=()=>{
+  clearTimeout(timer);const q=$('#'+inputId).value.trim(),current=++sequence;if(q.length<2)return;
+  timer=setTimeout(async()=>{try{const r=await fetch('/api/aeroportos?q='+encodeURIComponent(q));if(!r.ok)return;const data=await r.json();if(current!==sequence)return;$('#'+listId).replaceChildren(...data.map(a=>new Option(a.nome,a.codigo)));}catch{}},250);
+ };
+}
+$('#search-form').onsubmit=async event=>{
+ event.preventDefault();$('#search-submit').disabled=true;$('#search-submit').textContent='Buscando...';$('#search-results').replaceChildren();$('#search-message').textContent='Consultando preços na fonte gratuita. Aguarde...';
+ const controller=new AbortController();const deadline=setTimeout(()=>controller.abort(),35000);
+ try{
+  const response=await fetch('/api/pesquisar',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({origem:$('#search-origin').value.trim().toUpperCase(),destino:$('#search-destination').value.trim().toUpperCase(),data_voo:$('#search-date').value})});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível consultar.');
+  $('#search-message').textContent=result.ofertas.length?`${result.ofertas.length} opção(ões) retornada(s) · consulta ${time(result.consultado_em)}${result.cache?' · resultado em cache de até 15 minutos':''}`:'A fonte não retornou preços legíveis para esta data. Isso não garante ausência de voos.';
+  const url=new URL(result.url_busca);if(url.protocol!=='https:'||url.hostname!=='www.google.com')throw new Error('Link de consulta inválido.');
+  for(const offer of result.ofertas){
+   const row=element('article',undefined,'offer-row');
+   const details=element('div');details.append(element('b',offer.companhias),element('small',`${result.origem} → ${result.destino} · ${day(offer.data_voo)} · saída ${offer.saida}`),element('small',offer.conexoes?`${offer.conexoes} conexão(ões)`:'Voo direto'));
+   row.append(details,element('strong',money(offer.preco)));const link=element('a','Conferir no Google Voos ↗');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';row.append(link);$('#search-results').append(row);
+  }
+  if(!result.ofertas.length){const link=element('a','Abrir busca no Google Voos ↗');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';$('#search-results').append(link);}
+ }catch(error){$('#search-message').textContent=error.name==='AbortError'?'A fonte demorou a responder. Tente novamente mais tarde.':error.message;}
+ finally{clearTimeout(deadline);$('#search-submit').disabled=false;$('#search-submit').textContent='Buscar preços ↗';}
+};

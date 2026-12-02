@@ -1,0 +1,76 @@
+"""Leitura de páginas públicas Google Voos; sem API oficial, chave ou serviços pagos."""
+from datetime import date, timedelta
+from decimal import Decimal
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlencode
+import requests
+
+class FreeSearchError(RuntimeError):
+    pass
+
+_cache = {}
+_cache_lock = Lock()
+
+class GoogleFlights:
+    def offers_on(self, origin, destination, departure):
+        from fast_flights import FlightQuery, Passengers, create_query
+        from fast_flights.parser import parse
+        key = (origin, destination, departure.isoformat())
+        with _cache_lock:
+            cached = _cache.get(key)
+            if cached and monotonic() - cached[0] < 900:
+                return {**cached[1], 'cache': True}
+        query = create_query(flights=[FlightQuery(date=departure.isoformat(), from_airport=origin, to_airport=destination)],
+                             seat='economy', trip='one-way', passengers=Passengers(adults=1), currency='BRL', language='pt-BR')
+        params = query.params()
+        url = 'https://www.google.com/travel/flights?' + urlencode(params)
+        try:
+            response = requests.get('https://www.google.com/travel/flights', params=params, timeout=20)
+            response.raise_for_status()
+            if 'consent.google.com' in response.url or 'sorry' in response.url:
+                raise FreeSearchError('A fonte gratuita pediu verificação. Abra a busca no Google Voos.')
+            if len(response.content) > 8_000_000:
+                raise FreeSearchError('Resposta da fonte gratuita maior que o esperado.')
+            rows = parse(response.text)
+        except FreeSearchError:
+            raise
+        except Exception:
+            raise FreeSearchError('Não foi possível ler preços da fonte gratuita agora. Ela pode estar bloqueando consultas ou ter mudado a página. Tente novamente mais tarde ou abra o Google Voos.') from None
+        offers = []
+        seen = set()
+        for flight in rows:
+            legs = flight.flights
+            price = Decimal(str(flight.price))
+            if not legs or not price.is_finite() or price <= 0:
+                continue
+            if legs[0].from_airport.code != origin or legs[-1].to_airport.code != destination or date(*legs[0].departure.date) != departure:
+                continue
+            companies = ', '.join(flight.airlines)
+            schedule = '%02d:%02d' % legs[0].departure.time
+            identity = (str(price), companies, schedule, len(legs))
+            if identity in seen:
+                continue
+            seen.add(identity)
+            offers.append({'preco': str(price), 'companhias': companies, 'saida': schedule,
+                           'conexoes': len(legs)-1, 'data_voo': departure.isoformat()})
+        offers.sort(key=lambda item: Decimal(item['preco']))
+        from datetime import datetime, timezone
+        result = {'ofertas': offers[:15], 'origem': origin, 'destino': destination, 'moeda': 'BRL',
+                  'consultado_em': datetime.now(timezone.utc).isoformat(), 'url_busca': url,
+                  'fonte': 'Google Voos · leitura não oficial', 'cache': False}
+        with _cache_lock:
+            if len(_cache) >= 64:
+                oldest = min(_cache, key=lambda k: _cache[k][0])
+                _cache.pop(oldest)
+            _cache[key] = (monotonic(), result)
+        return result
+
+    def cheapest_between(self, origin, destination, start, end):
+        offers = []
+        for offset in range((end-start).days + 1):
+            departure = start + timedelta(days=offset)
+            result = self.offers_on(origin, destination, departure)
+            for row in result['ofertas']:
+                offers.append((Decimal(row['preco']), departure))
+        return min(offers) if offers else None

@@ -11,11 +11,12 @@ from api.historico import handler as History
 from api.aeroportos import handler as Airports
 from api.configuracao import handler as Configuration
 from api.consulta import handler as Quote
+from api.pesquisar import handler as Search
 
 class Dev(BaseHTTPRequestHandler):
     def route(self):
         path = urlparse(self.path).path
-        api = {'/api/rotas': Routes, '/api/historico': History, '/api/aeroportos': Airports, '/api/configuracao': Configuration, '/api/consulta': Quote}.get(path)
+        api = {'/api/rotas': Routes, '/api/historico': History, '/api/aeroportos': Airports, '/api/configuracao': Configuration, '/api/consulta': Quote, '/api/pesquisar': Search}.get(path)
         if api:
             method = getattr(api, 'do_' + self.command, None)
             if not method:

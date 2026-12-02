@@ -21,10 +21,9 @@ jobs:
       - name: Conferir configuração
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
         run: |
-          if [ -z "$DATABASE_URL" ] || [ -z "$SERPAPI_API_KEY" ]; then
-            echo 'Configure DATABASE_URL e SERPAPI_API_KEY em Settings > Secrets and variables > Actions.'
+          if [ -z "$DATABASE_URL" ]; then
+            echo 'Configure DATABASE_URL em Settings > Secrets and variables > Actions.'
             exit 1
           fi
       - run: pip install -r requirements.txt
@@ -32,8 +31,7 @@ jobs:
         run: python -m scripts.buscador_alertas
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          FLIGHT_PROVIDER: serpapi
-          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          FLIGHT_PROVIDER: google
           AIVEN_CA_CERT: ${{ secrets.AIVEN_CA_CERT }}
           MAX_ROUTES_PER_RUN: ${{ vars.MAX_ROUTES_PER_RUN || '4' }}
           ENABLE_TELEGRAM: 'false'

@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/pesquisar",
+      "destination": "/api/pesquisar.py"
+    },
+    {
       "source": "/api/consulta",
       "destination": "/api/consulta.py"
     },
@@ -59,6 +63,10 @@
   ],
   "framework": null,
   "builds": [
+    {
+      "src": "api/pesquisar.py",
+      "use": "@vercel/python"
+    },
     {
       "src": "api/consulta.py",
       "use": "@vercel/python"
