@@ -55,7 +55,7 @@ class GoogleFlights:
                 return {**cached[1], 'cache': True}
         query = create_query(flights=[FlightQuery(date=departure.isoformat(), from_airport=origin, to_airport=destination)],
                              seat='economy', trip='one-way', passengers=Passengers(adults=1), currency='BRL', language='pt-BR')
-        params = query.params()
+        params = {**query.params(), 'gl': 'br'}
         url = 'https://www.google.com/travel/flights?' + urlencode(params)
         try:
             response = requests.get('https://www.google.com/travel/flights', params=params, timeout=20, headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36', 'Accept-Language':'pt-BR,pt;q=0.9,en;q=0.8'})
@@ -64,7 +64,20 @@ class GoogleFlights:
                 raise FreeSearchError('A fonte gratuita pediu verificação. Abra a busca no Google Voos.')
             if len(response.content) > 8_000_000:
                 raise FreeSearchError('Resposta da fonte gratuita maior que o esperado.')
-            rows = parse_google_html(response.text)
+            try:
+                rows = parse_google_html(response.text)
+            except Exception:
+                # Algumas respostas localizadas vêm com erro de dados, sem bloqueio HTTP.
+                # Uma única tentativa em inglês, mantendo BRL e a mesma rota/data.
+                response = requests.get('https://www.google.com/travel/flights',
+                    params={**params, 'hl':'en'}, timeout=20,
+                    headers={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36'})
+                response.raise_for_status()
+                if 'consent.google.com' in response.url or 'sorry' in response.url:
+                    raise FreeSearchError('A fonte gratuita pediu verificação. Abra a busca no Google Voos.')
+                if len(response.content) > 8_000_000:
+                    raise FreeSearchError('Resposta da fonte gratuita maior que o esperado.')
+                rows = parse_google_html(response.text)
         except FreeSearchError:
             raise
         except requests.HTTPError:
