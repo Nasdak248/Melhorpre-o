@@ -1,6 +1,6 @@
 """Leitura de páginas públicas Google Voos; sem API oficial, chave ou serviços pagos."""
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlencode
@@ -12,10 +12,42 @@ class FreeSearchError(RuntimeError):
 _cache = {}
 _cache_lock = Lock()
 
+def parse_google_html(html):
+    """Ignora opções sem preço em vez de perder todas as tarifas válidas da página."""
+    from fast_flights.parser import parse, parse_js
+    try:
+        return parse(html)
+    except (IndexError, TypeError, AttributeError, ValueError, InvalidOperation):
+        import json
+        from selectolax.lexbor import LexborHTMLParser
+        script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+        if script is None:
+            raise FreeSearchError('A página gratuita não contém dados de voos legíveis.')
+        text = script.text().split('data:',1)[1].rsplit(',',1)[0]
+        payload = json.loads(text)
+        rows = payload[3][0]
+        if rows is None:
+            return []
+        result = []
+        for row in rows:
+            try:
+                # Algumas opções são retornadas sem tarifa; o parser original não as ignora.
+                price = Decimal(str(row[1][0][1]))
+                if not price.is_finite() or price <= 0:
+                    continue
+                single = list(payload)
+                single[3] = list(payload[3])
+                single[3][0] = [row]
+                result.extend(parse_js('data:' + json.dumps(single) + ','))
+            except (IndexError, TypeError, AttributeError, ValueError, InvalidOperation):
+                continue
+        if rows and not result:
+            raise FreeSearchError('A fonte retornou opções, mas nenhuma tarifa pôde ser lida com segurança. Confira no Google Voos.')
+        return result
+
 class GoogleFlights:
     def offers_on(self, origin, destination, departure):
         from fast_flights import FlightQuery, Passengers, create_query
-        from fast_flights.parser import parse
         key = (origin, destination, departure.isoformat())
         with _cache_lock:
             cached = _cache.get(key)
@@ -32,7 +64,7 @@ class GoogleFlights:
                 raise FreeSearchError('A fonte gratuita pediu verificação. Abra a busca no Google Voos.')
             if len(response.content) > 8_000_000:
                 raise FreeSearchError('Resposta da fonte gratuita maior que o esperado.')
-            rows = parse(response.text)
+            rows = parse_google_html(response.text)
         except FreeSearchError:
             raise
         except requests.HTTPError:
@@ -45,7 +77,10 @@ class GoogleFlights:
         seen = set()
         for flight in rows:
             legs = flight.flights
-            price = Decimal(str(flight.price))
+            try:
+                price = Decimal(str(flight.price))
+            except (InvalidOperation, ValueError, TypeError):
+                continue
             if not legs or not price.is_finite() or price <= 0:
                 continue
             if legs[0].from_airport.code != origin or legs[-1].to_airport.code != destination or date(*legs[0].departure.date) != departure:

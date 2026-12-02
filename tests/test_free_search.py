@@ -16,6 +16,15 @@ class FreeSourceTests(unittest.TestCase):
         self.assertEqual(result['ofertas'][0]['preco'],'900');self.assertEqual(len(result['ofertas']),2)
         self.assertEqual(result['moeda'],'BRL');self.assertTrue(cached['cache']);self.assertEqual(get.call_count,1)
         self.assertEqual(get.call_args.kwargs['params']['curr'],'BRL')
+    def test_unpriced_options_do_not_discard_valid_fares(self):
+        from api.google_flights import parse_google_html
+        import json
+        payload=[None]*8
+        payload[3]=[[[None,[[None]]],[None,[[None,726]]]]]
+        html='<script class="ds:1">data:'+json.dumps(payload)+',</script>'
+        with patch('fast_flights.parser.parse',side_effect=IndexError()),patch('fast_flights.parser.parse_js',return_value=[self.flight(726)]) as parser:
+            rows=parse_google_html(html)
+        self.assertEqual(len(rows),1);self.assertEqual(rows[0].price,726);self.assertEqual(parser.call_count,1)
     def test_parse_failure_never_returns_fake_prices(self):
         with patch('api.google_flights.requests.get',return_value=self.response()),patch('fast_flights.parser.parse',side_effect=AttributeError('page changed')),self.assertRaises(FreeSearchError):
             GoogleFlights().offers_on('GYN','MCZ',date(2027,1,15))
