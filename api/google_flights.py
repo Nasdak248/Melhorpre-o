@@ -13,37 +13,54 @@ _cache = {}
 _cache_lock = Lock()
 
 def parse_google_html(html):
-    """Ignora opções sem preço em vez de perder todas as tarifas válidas da página."""
-    from fast_flights.parser import parse, parse_js
-    try:
-        return parse(html)
-    except (IndexError, TypeError, AttributeError, ValueError, InvalidOperation):
-        import json
-        from selectolax.lexbor import LexborHTMLParser
-        script = LexborHTMLParser(html).css_first(r"script.ds\:1")
-        if script is None:
-            raise FreeSearchError('A página gratuita não contém dados de voos legíveis.')
-        text = script.text().split('data:',1)[1].rsplit(',',1)[0]
-        payload = json.loads(text)
-        rows = payload[3][0]
-        if rows is None:
-            return []
-        result = []
-        for row in rows:
-            try:
-                # Algumas opções são retornadas sem tarifa; o parser original não as ignora.
-                price = Decimal(str(row[1][0][1]))
-                if not price.is_finite() or price <= 0:
-                    continue
-                single = list(payload)
-                single[3] = list(payload[3])
-                single[3][0] = [row]
-                result.extend(parse_js('data:' + json.dumps(single) + ','))
-            except (IndexError, TypeError, AttributeError, ValueError, InvalidOperation):
+    """Lê os grupos principais e adicionais; não descarta o grupo de menores tarifas."""
+    import json
+    from selectolax.lexbor import LexborHTMLParser
+    from types import SimpleNamespace as Record
+    script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+    if script is None:
+        raise FreeSearchError('A página gratuita não contém dados de voos legíveis.')
+    text = script.text().split('data:',1)[1].rsplit(',',1)[0]
+    payload = json.loads(text)
+    rows = []
+    # O parser da dependência só lê [3][0]. O grupo [2][0] também contém voos,
+    # inclusive ofertas mais baratas destacadas pelo Google.
+    for index in (2, 3):
+        group = payload[index] if len(payload) > index else None
+        if isinstance(group, list) and group and isinstance(group[0], list):
+            rows.extend(group[0])
+    result = []
+    for row in rows:
+        try:
+            price = Decimal(str(row[1][0][1]))
+            if not price.is_finite() or price <= 0:
                 continue
-        if rows and not result:
-            raise FreeSearchError('A fonte retornou opções, mas nenhuma tarifa pôde ser lida com segurança. Confira no Google Voos.')
-        return result
+            data = row[0]
+            companies = data[1]
+            if not isinstance(companies,list) or not all(isinstance(name,str) for name in companies):
+                continue
+            legs = []
+            for leg in data[2]:
+                def clock(raw):
+                    values = list(raw or []) + [None,None]
+                    return (values[0] or 0, values[1] or 0)
+                # Emissões, modelo do avião e outros extras são opcionais e não
+                # devem fazer uma tarifa válida desaparecer da comparação.
+                departure_date = tuple(leg[20])
+                arrival_date = tuple(leg[21])
+                date(*departure_date); date(*arrival_date)
+                legs.append(Record(from_airport=Record(code=leg[3]), to_airport=Record(code=leg[6]),
+                                   departure=Record(date=departure_date,time=clock(leg[8])),
+                                   arrival=Record(date=arrival_date,time=clock(leg[10]))))
+            if legs:
+                result.append(Record(price=price,airlines=companies,flights=legs))
+        except (IndexError, TypeError, AttributeError, ValueError, InvalidOperation):
+            continue
+    if rows and not result:
+        raise FreeSearchError('A fonte retornou opções, mas nenhuma tarifa pôde ser lida com segurança. Confira no Google Voos.')
+    if not rows and not (len(payload) > 3 and isinstance(payload[3],list)):
+        raise FreeSearchError('A fonte não retornou os grupos de preços esperados.')
+    return result
 
 class GoogleFlights:
     def offers_on(self, origin, destination, departure):
@@ -51,7 +68,7 @@ class GoogleFlights:
         key = (origin, destination, departure.isoformat())
         with _cache_lock:
             cached = _cache.get(key)
-            if cached and monotonic() - cached[0] < 900:
+            if cached and monotonic() - cached[0] < 300:
                 return {**cached[1], 'cache': True}
         query = create_query(flights=[FlightQuery(date=departure.isoformat(), from_airport=origin, to_airport=destination)],
                              seat='economy', trip='one-way', passengers=Passengers(adults=1), currency='BRL', language='pt-BR')
@@ -100,15 +117,22 @@ class GoogleFlights:
                 continue
             companies = ', '.join(flight.airlines)
             schedule = '%02d:%02d' % legs[0].departure.time
-            identity = (str(price), companies, schedule, len(legs))
+            itinerary = tuple((leg.from_airport.code, leg.to_airport.code,
+                               tuple(leg.departure.date), tuple(leg.departure.time),
+                               tuple(leg.arrival.date), tuple(leg.arrival.time)) for leg in legs)
+            identity = (str(price), companies, itinerary)
             if identity in seen:
                 continue
             seen.add(identity)
+            arrival = '%02d:%02d' % legs[-1].arrival.time
             offers.append({'preco': str(price), 'companhias': companies, 'saida': schedule,
-                           'conexoes': len(legs)-1, 'data_voo': departure.isoformat()})
+                           'chegada': arrival, 'data_chegada': date(*legs[-1].arrival.date).isoformat(),
+                           'conexoes': len(legs)-1,
+                           'aeroportos_conexao': [leg.to_airport.code for leg in legs[:-1]],
+                           'data_voo': departure.isoformat()})
         offers.sort(key=lambda item: Decimal(item['preco']))
         from datetime import datetime, timezone
-        result = {'ofertas': offers[:15], 'origem': origin, 'destino': destination, 'moeda': 'BRL',
+        result = {'ofertas': offers[:30], 'origem': origin, 'destino': destination, 'moeda': 'BRL',
                   'consultado_em': datetime.now(timezone.utc).isoformat(), 'url_busca': url,
                   'fonte': 'Google Voos · leitura não oficial', 'cache': False}
         with _cache_lock:

@@ -179,12 +179,15 @@ $('#search-form').onsubmit=async event=>{
  try{
   const response=await fetch('/api/pesquisar',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({origem:$('#search-origin').value.trim().toUpperCase(),destino:$('#search-destination').value.trim().toUpperCase(),data_voo:$('#search-date').value})});
   const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível consultar.');
-  $('#search-message').textContent=result.ofertas.length?`${result.ofertas.length} opção(ões) retornada(s) · consulta ${time(result.consultado_em)}${result.cache?' · resultado em cache de até 15 minutos':''}`:'A fonte não retornou preços legíveis para esta data. Isso não garante ausência de voos.';
+  $('#search-message').textContent=result.ofertas.length?`${result.ofertas.length} opção(ões) retornada(s) · consulta ${time(result.consultado_em)}${result.cache?' · resultado em cache de até 5 minutos':''}`:'A fonte não retornou preços legíveis para esta data. Isso não garante ausência de voos.';
   const url=new URL(result.url_busca);if(url.protocol!=='https:'||url.hostname!=='www.google.com')throw new Error('Link de consulta inválido.');
   for(const offer of result.ofertas){
    const row=element('article',undefined,'offer-row');
-   const details=element('div');details.append(element('b',offer.companhias),element('small',`${result.origem} → ${result.destino} · ${day(offer.data_voo)} · saída ${offer.saida}`),element('small',offer.conexoes?`${offer.conexoes} conexão(ões)`:'Voo direto'));
-   row.append(details,element('strong',money(offer.preco)));const link=element('a','Conferir no Google Voos ↗');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';row.append(link);$('#search-results').append(row);
+   const details=element('div');
+   const arrival=offer.chegada?` · chegada ${offer.chegada}${offer.data_chegada!==offer.data_voo?' em '+day(offer.data_chegada):''}`:'';
+   const connections=offer.conexoes?`${offer.conexoes} conexão(ões)${offer.aeroportos_conexao?.length?' · '+offer.aeroportos_conexao.join(' → '):''}`:'Voo direto';
+   details.append(element('b',offer.companhias),element('small',`${result.origem} → ${result.destino} · ${day(offer.data_voo)}`),element('small',`Saída ${offer.saida}${arrival}`),element('small',connections));
+   row.append(details,element('strong',money(offer.preco)));const link=element('a','Abrir pesquisa no Google Voos ↗');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';row.append(link);$('#search-results').append(row);
   }
   if(!result.ofertas.length){const link=element('a','Abrir busca no Google Voos ↗');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';$('#search-results').append(link);}
  }catch(error){$('#search-message').textContent=error.name==='AbortError'?'A fonte demorou a responder. Tente novamente mais tarde.':error.message;}

@@ -7,9 +7,9 @@ Consulta de páginas públicas do **Google Voos**, sem conta de tarifas, chave d
 1. Abra o site publicado.
 2. Informe origem e destino por IATA (por exemplo, GYN e MCZ), ou use as sugestões de cidades brasileiras.
 3. Escolha a data e clique em **Buscar preços**.
-4. Os resultados mostram os valores recebidos da fonte, companhia, horário de saída e conexões. **Conferir no Google Voos** abre a mesma pesquisa para verificar disponibilidade e condições.
+4. Os resultados mostram os valores recebidos da fonte, companhia, horário de saída e conexões. **Abrir pesquisa no Google Voos** abre a mesma pesquisa para verificar disponibilidade e condições.
 
-A busca pública não grava dados no banco. O horário exibido indica quando o sistema recebeu a página. Resultados podem ser reutilizados em cache por até 15 minutos na mesma instância. Uma nova instância pode consultar novamente.
+A busca pública não grava dados no banco. O horário exibido indica quando o sistema recebeu a página. Resultados podem ser reutilizados em cache por até 5 minutos na mesma instância. Uma nova instância pode consultar novamente.
 
 ## Fonte gratuita e limitações
 
@@ -89,3 +89,5 @@ Os módulos SerpApi e Amadeus foram mantidos para compatibilidade, mas **não s�
 ## Validação
 
 Testes automatizados cobrem validação de entrada, autenticação administrativa, menor preço por janela, filtros de moeda, falhas sem preços fabricados, cache, sugestões, gravação de histórico e robô sem Telegram. A fonte gratuita foi testada com consulta pública real; sua resposta futura depende da disponibilidade do Google. Testes de banco utilizam conexões simuladas até que o usuário configure PostgreSQL.
+
+A leitura reúne os grupos principais e adicionais da resposta Google, filtra a rota e a data solicitadas, ordena por preço e elimina apenas duplicatas de preço, companhia e itinerário completos. Exibe até 30 opções mais baratas recebidas. O link abre a pesquisa geral com os mesmos filtros; não identifica uma reserva ou opção individual. Alterações do Google e da tarifa ainda podem causar diferenças.
