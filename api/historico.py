@@ -1,3 +1,4 @@
+from contextlib import closing
 from urllib.parse import urlparse, parse_qs
 from api.common import API, db
 
@@ -9,7 +10,7 @@ class handler(API):
             if not 1 <= days <= 365:
                 raise ValueError("dias deve estar entre 1 e 365.")
             destination = query.get("destino", [""])[0].upper()
-            with db() as conn, conn.cursor() as cur:
+            with closing(db()) as conn, conn, conn.cursor() as cur:
                 cur.execute("""SELECT h.*, r.apelido FROM historico_precos h
                     JOIN rotas_monitoradas r ON r.id=h.rota_id
                     WHERE h.data_consulta >= now() - %s * interval '1 day'

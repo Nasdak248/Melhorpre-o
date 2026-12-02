@@ -16,7 +16,22 @@ def db():
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL ausente")
-    return psycopg2.connect(url, connect_timeout=10, cursor_factory=RealDictCursor)
+    from urllib.parse import urlparse, parse_qs
+    mode = parse_qs(urlparse(url).query).get('sslmode', ['require'])[0]
+    if mode not in ('require', 'verify-ca', 'verify-full'):
+        mode = 'require'
+    options = {'connect_timeout': 10, 'cursor_factory': RealDictCursor, 'sslmode': mode}
+    ca = os.getenv('AIVEN_CA_CERT')
+    if ca:
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        pem = ca.replace('\\n', '\n')
+        path = Path(tempfile.gettempdir()) / ('flex-ca-' + hashlib.sha256(pem.encode()).hexdigest()[:16] + '.pem')
+        if not path.exists():
+            path.write_text(pem)
+        options.update(sslmode='verify-full', sslrootcert=str(path))
+    return psycopg2.connect(url, **options)
 
 def encode(value):
     if isinstance(value, (datetime, date)):

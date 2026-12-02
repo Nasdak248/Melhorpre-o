@@ -1,7 +1,7 @@
 name: Monitor de passagens
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 9 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,13 +18,22 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - name: Conferir configuração
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$SERPAPI_API_KEY" ]; then
+            echo 'Configure DATABASE_URL e SERPAPI_API_KEY em Settings > Secrets and variables > Actions.'
+            exit 1
+          fi
       - run: pip install -r requirements.txt
-      - name: Consultar e alertar
+      - name: Consultar preços (sem Telegram)
         run: python -m scripts.buscador_alertas
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          AMADEUS_CLIENT_ID: ${{ secrets.AMADEUS_CLIENT_ID }}
-          AMADEUS_CLIENT_SECRET: ${{ secrets.AMADEUS_CLIENT_SECRET }}
-          AMADEUS_ENV: ${{ vars.AMADEUS_ENV || 'test' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FLIGHT_PROVIDER: serpapi
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          AIVEN_CA_CERT: ${{ secrets.AIVEN_CA_CERT }}
+          MAX_ROUTES_PER_RUN: ${{ vars.MAX_ROUTES_PER_RUN || '4' }}
+          ENABLE_TELEGRAM: 'false'

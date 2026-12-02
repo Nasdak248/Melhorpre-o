@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/consulta",
+      "destination": "/api/consulta.py"
+    },
+    {
+      "source": "/api/configuracao",
+      "destination": "/api/configuracao.py"
+    },
+    {
       "source": "/api/rotas",
       "destination": "/api/rotas.py"
     },
@@ -51,6 +59,14 @@
   ],
   "framework": null,
   "builds": [
+    {
+      "src": "api/consulta.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "api/configuracao.py",
+      "use": "@vercel/python"
+    },
     {
       "src": "api/rotas.py",
       "use": "@vercel/python"

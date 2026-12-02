@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import requests
 from api.common import db
-from api.amadeus import Amadeus
+from api.providers import get_provider, provider_name, required_credentials
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ def telegram(text):
         return False
 
 def run():
-    required = ("DATABASE_URL", "AMADEUS_CLIENT_ID", "AMADEUS_CLIENT_SECRET", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+    required = ("DATABASE_URL", *required_credentials())
     missing = [key for key in required if not os.getenv(key)]
     if missing:
         raise RuntimeError("Configure: " + ", ".join(missing))
@@ -28,7 +28,13 @@ def run():
     max_days = int(os.getenv("MAX_SEARCH_DAYS", "31"))
     if cooldown < 0 or not 1 <= max_days <= 31:
         raise ValueError("Configuração de limite ou cooldown inválida.")
-    provider = Amadeus()
+    provider = get_provider()
+    send_alerts = os.getenv("ENABLE_TELEGRAM", "false").lower() == "true"
+    if send_alerts and not all(os.getenv(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")):
+        raise RuntimeError("Para alertas, configure TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.")
+    route_limit = int(os.getenv("MAX_ROUTES_PER_RUN", "4"))
+    if not 1 <= route_limit <= 100:
+        raise ValueError("MAX_ROUTES_PER_RUN deve ficar entre 1 e 100.")
     failures = 0
     # Lock de sessão: evita duas execuções simultâneas, inclusive fora do Actions.
     conn = db()
@@ -39,7 +45,8 @@ def run():
             if not cur.fetchone()["locked"]:
                 log.info("Outra busca já está executando.")
                 return
-            cur.execute("SELECT * FROM rotas_monitoradas WHERE ativo ORDER BY id")
+            cur.execute("""SELECT r.* FROM rotas_monitoradas r WHERE r.ativo AND r.data_fim >= CURRENT_DATE
+                ORDER BY (SELECT max(h.data_consulta) FROM historico_precos h WHERE h.rota_id=r.id) ASC NULLS FIRST, r.id LIMIT %s""", (route_limit,))
             routes = cur.fetchall()
         for route in routes:
             try:
@@ -50,16 +57,11 @@ def run():
                     continue
                 if (end-start).days + 1 > max_days:
                     raise ValueError("Intervalo excede MAX_SEARCH_DAYS")
-                offers = []
-                for offset in range((end-start).days + 1):
-                    departure = start + timedelta(days=offset)
-                    price = provider.cheapest(route["origem"], route["destino"], departure)
-                    if price is not None:
-                        offers.append((price, departure))
-                if not offers:
+                offer = provider.cheapest_between(route["origem"], route["destino"], start, end)
+                if offer is None:
                     log.info("Rota %s sem ofertas retornadas.", route["id"])
                     continue
-                price, departure = min(offers)
+                price, departure = offer
                 checked = datetime.now(timezone.utc)
                 with conn.cursor() as cur:
                     # Confere novamente antes de gravar: rota pode ter sido editada durante a busca.
@@ -76,9 +78,9 @@ def run():
                     cur.execute("""SELECT id FROM historico_precos WHERE rota_id=%s
                         AND alerta_enviado_em > now() - %s * interval '1 hour' LIMIT 1""", (route["id"], cooldown))
                     recent_alert = cur.fetchone()
-                    if price <= route["max_preco_alerta"] and not recent_alert:
+                    if send_alerts and price <= route["max_preco_alerta"] and not recent_alert:
                         local = checked.astimezone(ZoneInfo("America/Sao_Paulo"))
-                        label = "[AMBIENTE DE TESTE] " if os.getenv("AMADEUS_ENV", "test") == "test" else ""
+                        label = "[AMBIENTE DE TESTE] " if provider_name() == "amadeus" and os.getenv("AMADEUS_ENV", "test") == "test" else ""
                         text = (f"{label}✈ {route['apelido']}\n{route['origem']} → {route['destino']}"
                             f"\nR$ {price:.2f} · ida · 1 adulto\nVoo: {departure:%d/%m/%Y}"
                             f"\nConsulta: {local:%d/%m/%Y %H:%M:%S} (Brasília)"

@@ -31,12 +31,12 @@ function renderRoutes(){
   const name=element('div');name.append(element('h3',route.apelido),element('span',route.origem+' → '+route.destino,'pair'),document.createTextNode(' '),element('span',route.ativo?'Ativa':'Pausada','badge'+(route.ativo?'':' paused')));
   name.append(element('small',day(route.data_inicio)+' a '+day(route.data_fim),'dates'));
   const ceiling=element('div');ceiling.append(element('small','Seu teto de alerta'),element('div',money(route.max_preco_alerta),'price'));
-  const quote=element('div');const h=latest(route.id);quote.append(element('small','Última cotação no filtro'),element('div',h?money(h.preco):'Aguardando busca','price'));if(h)quote.append(element('small','Voo '+day(h.data_voo)),element('small',time(h.data_consulta)));
+  const quoteBox=element('div');const h=latest(route.id);quoteBox.append(element('small','Última cotação no filtro'),element('div',h?money(h.preco):'Aguardando busca','price'));if(h)quoteBox.append(element('small','Voo '+day(h.data_voo)),element('small',time(h.data_consulta)));
   const actions=element('div',undefined,'actions');
-  for(const [label,action] of [['Editar',()=>edit(route)],['Duplicar',()=>edit({...route,id:'',apelido:route.apelido+' (cópia)'})],[route.ativo?'Pausar':'Ativar',()=>toggle(route)],['Excluir',()=>remove(route)]]){
+  for(const [label,action] of [['Consultar preço',()=>quote(route)],['Editar',()=>edit(route)],['Duplicar',()=>edit({...route,id:'',apelido:route.apelido+' (cópia)'})],[route.ativo?'Pausar':'Ativar',()=>toggle(route)],['Excluir',()=>remove(route)]]){
    const button=element('button',label,label==='Excluir'?'danger':'secondary');button.onclick=action;actions.append(button);
   }
-  row.append(name,ceiling,quote,actions);$('#routes').append(row);
+  row.append(name,ceiling,quoteBox,actions);$('#routes').append(row);
  }
 }
 function renderChart(){
@@ -57,6 +57,11 @@ async function loadHistory(){const data=await api('historico?dias='+$('#days').v
 async function load(){
  $('#refresh').disabled=true;
  try{
+  if(!demoMode){
+   const check=await api('configuracao',{method:'POST',body:JSON.stringify({acao:'verificar_banco'})});
+   if(!check.ok){$('#login').hidden=true;$('#dashboard').hidden=false;$('#db-setup').hidden=false;return;}
+   $('#db-setup').hidden=true;
+  }
   routes=await api('rotas');
   const selection=$('#destination').value;
   $('#destination').replaceChildren(new Option('Todos',''));
@@ -70,6 +75,17 @@ function edit(route={}){
  for(const field of ['id','apelido','origem','destino','max_preco_alerta','data_inicio','data_fim'])form.elements[field].value=route[field]??'';
  form.elements.ativo.checked=route.ativo??true;
  $('#editor-title').textContent=route.id?'Editar rota':'Nova rota';$('#editor').showModal();
+}
+const pendingQuotes=new Set();
+async function quote(route){
+ if(demoMode){notify('A demonstração não consulta tarifas reais. Conecte a conta de preços primeiro.');return;}
+ if(pendingQuotes.has(route.id))return;
+ if(!confirm('Esta consulta usa 1 busca de calendário na sua conta SerpApi. Consultar agora?'))return;
+ pendingQuotes.add(route.id);notify('Consultando o calendário de preços...');
+ try{
+  const result=await api('consulta',{method:'POST',body:JSON.stringify({rota_id:route.id})});
+  await load();notify(result.encontrado?'Cotação salva: '+money(result.cotacao.preco)+' · voo '+day(result.cotacao.data_voo):'O provedor não retornou ofertas para esse intervalo.');
+ }catch(error){notify(error.message);}finally{pendingQuotes.delete(route.id);}
 }
 async function toggle(route){try{await api('rotas',{method:'PUT',body:JSON.stringify({...route,ativo:!route.ativo})});await load();}catch(e){notify(e.message);}}
 async function remove(route){if(!confirm(`Excluir “${route.apelido}” e todo o histórico desta rota?`))return;try{await api('rotas?id='+route.id,{method:'DELETE'});await load();}catch(e){notify(e.message);}}
@@ -88,7 +104,7 @@ for(const [field,list] of [['origem','origin-list'],['destino','destination-list
 $('#new-route').onclick=()=>edit();$('#close').onclick=()=>$('#editor').close();$('#refresh').onclick=load;
 $('#destination').onchange=()=>loadHistory().catch(e=>notify(e.message));$('#days').onchange=$('#destination').onchange;
 $('#login-form').onsubmit=e=>{e.preventDefault();token=$('#token').value.trim();sessionStorage.setItem('flex-token',token);$('#token').value='';load();};
-$('#logout').onclick=()=>{demoMode=false;$('#demo-banner').hidden=true;token='';sessionStorage.removeItem('flex-token');$('#dashboard').hidden=true;$('#login').hidden=false;chart?.destroy();chart=null;routes=[];history=[];$('#routes').replaceChildren();};
+$('#logout').onclick=()=>{demoMode=false;$('#demo-banner').hidden=true;token='';sessionStorage.removeItem('flex-token');$('#dashboard').hidden=true;$('#login').hidden=false;chart?.destroy();chart=null;routes=[];history=[];$('#routes').replaceChildren();configuration();};
 function demoApi(path,options){
  const url=new URL(path,'https://demo.local/');
  if(url.pathname==='/aeroportos')return [];
@@ -112,7 +128,7 @@ function demoApi(path,options){
  return structuredClone(demoRoutes);
 }
 $('#demo').onclick=()=>{
- demoMode=true;
+ demoMode=true;$('#setup').hidden=true;
  const future=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
  demoRoutes=[
   {id:1,apelido:'Férias Maceió · Goiânia',origem:'GYN',destino:'MCZ',max_preco_alerta:'950.00',ativo:true,data_inicio:future(30),data_fim:future(36)},
@@ -122,6 +138,28 @@ $('#demo').onclick=()=>{
  demoHistory=[];
  demoRoutes.forEach((r,index)=>{for(let n=0;n<14;n++)demoHistory.push({rota_id:r.id,origem:r.origem,destino:r.destino,data_voo:r.data_inicio,preco:String(Math.round(1250-index*100-n*25+Math.sin(n*1.4+index)*65)),data_consulta:new Date(Date.now()-(13-n)*86400000).toISOString()});});
  demoHistory.sort((a,b)=>new Date(a.data_consulta)-new Date(b.data_consulta));
- $('#demo-banner').hidden=false;load();
+ $('#demo-banner').hidden=false;$('#db-setup').hidden=true;load();
 };
+async function configuration(){
+ try{
+  const response=await fetch('/api/configuracao');
+  if(!response.ok)throw new Error('Configuração indisponível.');
+  const config=await response.json();
+  if(demoMode)return;
+  $('#setup').hidden=config.painel&&config.banco_configurado&&config.tarifas_configuradas;
+  $('#setup-summary').textContent='A interface está publicada. Para buscar e salvar preços reais, conclua as conexões abaixo.';
+  const steps=[
+   [config.painel,'Definir ADMIN_TOKEN na Vercel: será sua senha de acesso ao painel.'],
+   [config.banco_configurado,'Definir DATABASE_URL na Vercel: conexão PostgreSQL para guardar rotas e histórico.'],
+   [config.tarifas_configuradas,'Criar conta SerpApi e definir SERPAPI_API_KEY; use FLIGHT_PROVIDER=serpapi.'],
+  ];
+  $('#setup-items').replaceChildren(...steps.map(([ok,label])=>element('li',(ok?'✓ Configurado: ':'Pendente: ')+label)));
+ }catch(error){$('#setup').hidden=false;$('#setup-summary').textContent='Não foi possível verificar a configuração. Tente atualizar a página.';}
+}
+$('#init-db').onclick=async()=>{
+ $('#init-db').disabled=true;$('#db-error').textContent='';
+ try{await api('configuracao',{method:'POST',body:JSON.stringify({acao:'preparar_banco'})});await load();notify('Banco preparado. Você já pode cadastrar rotas.');}
+ catch(error){$('#db-error').textContent=error.message;}finally{$('#init-db').disabled=false;}
+};
+configuration();
 if(token)load();

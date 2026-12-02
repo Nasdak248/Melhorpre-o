@@ -9,11 +9,13 @@ sys.path.insert(0, str(ROOT))
 from api.rotas import handler as Routes
 from api.historico import handler as History
 from api.aeroportos import handler as Airports
+from api.configuracao import handler as Configuration
+from api.consulta import handler as Quote
 
 class Dev(BaseHTTPRequestHandler):
     def route(self):
         path = urlparse(self.path).path
-        api = {'/api/rotas': Routes, '/api/historico': History, '/api/aeroportos': Airports}.get(path)
+        api = {'/api/rotas': Routes, '/api/historico': History, '/api/aeroportos': Airports, '/api/configuracao': Configuration, '/api/consulta': Quote}.get(path)
         if api:
             method = getattr(api, 'do_' + self.command, None)
             if not method:
@@ -34,5 +36,5 @@ class Dev(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_DELETE = route
 
 if __name__ == '__main__':
-    print('Flex: http://localhost:8000', flush=True)
-    ThreadingHTTPServer(('127.0.0.1',8000),Dev).serve_forever()
+    print('Flex: http://localhost:3000', flush=True)
+    ThreadingHTTPServer(('127.0.0.1',3000),Dev).serve_forever()

@@ -54,23 +54,26 @@ class ProviderTest(unittest.TestCase):
         self.assertIsNone(provider.cheapest('GYN','MCZ',date.today()))
 
 class RobotTest(unittest.TestCase):
-    def run_robot(self, price=Decimal('800'), recent=None, sending=True):
+    def run_robot(self, price=Decimal('800'), recent=None, sending=True, enabled=True):
         route=dict(id=1,apelido='Férias',origem='GYN',destino='MCZ',max_preco_alerta=Decimal('950'),ativo=True,data_inicio=date.today(),data_fim=date.today()+timedelta(days=1))
         conn=MagicMock();cur=conn.cursor.return_value.__enter__.return_value
         cur.fetchone.side_effect=[{'locked':True},route,{'id':7},recent]
         cur.fetchall.return_value=[route]
-        env={k:'test' for k in ('DATABASE_URL','AMADEUS_CLIENT_ID','AMADEUS_CLIENT_SECRET','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID')}
-        with patch.dict(os.environ,env),patch.object(robot,'db',return_value=conn),patch.object(robot,'Amadeus') as provider,patch.object(robot,'telegram',return_value=sending) as send:
-            provider.return_value.cheapest.return_value=price
-            if not sending:
+        env={k:'test' for k in ('DATABASE_URL','SERPAPI_API_KEY','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID')}
+        env.update(FLIGHT_PROVIDER='serpapi',ENABLE_TELEGRAM='true' if enabled else 'false')
+        with patch.dict(os.environ,env),patch.object(robot,'db',return_value=conn),patch.object(robot,'get_provider') as provider,patch.object(robot,'telegram',return_value=sending) as send:
+            provider.return_value.cheapest_between.return_value=(price,date.today()) if price is not None else None
+            if not sending and enabled:
                 with self.assertRaises(RuntimeError):robot.run()
             else:robot.run()
-            self.assertEqual(provider.return_value.cheapest.call_count,2)
+            self.assertEqual(provider.return_value.cheapest_between.call_count,1)
         conn.close.assert_called_once()
         return cur,send
     def test_alert_saved_after_delivery(self):
         cur,send=self.run_robot();send.assert_called_once()
         self.assertIn('UPDATE historico_precos',cur.execute.call_args.args[0])
+    def test_telegram_is_optional(self):
+        _,send=self.run_robot(enabled=False);send.assert_not_called()
     def test_cooldown(self):
         _,send=self.run_robot(recent={'id':2});send.assert_not_called()
     def test_no_offer_not_saved(self):

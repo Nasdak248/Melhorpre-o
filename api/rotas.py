@@ -1,3 +1,4 @@
+from contextlib import closing
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -31,7 +32,7 @@ def validate(data):
 class handler(API):
     def do_GET(self):
         def action():
-            with db() as conn, conn.cursor() as cur:
+            with closing(db()) as conn, conn, conn.cursor() as cur:
                 cur.execute("SELECT * FROM rotas_monitoradas ORDER BY id DESC")
                 return cur.fetchall()
         self.dispatch(action)
@@ -39,7 +40,7 @@ class handler(API):
     def do_POST(self):
         def action():
             values = validate(self.body())
-            with db() as conn, conn.cursor() as cur:
+            with closing(db()) as conn, conn, conn.cursor() as cur:
                 cur.execute(f"INSERT INTO rotas_monitoradas ({FIELDS}) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *", values)
                 return cur.fetchone()
         self.dispatch(action)
@@ -48,7 +49,7 @@ class handler(API):
         def action():
             data = self.body()
             values = validate(data)
-            with db() as conn, conn.cursor() as cur:
+            with closing(db()) as conn, conn, conn.cursor() as cur:
                 cur.execute("UPDATE rotas_monitoradas SET apelido=%s, origem=%s, destino=%s, max_preco_alerta=%s, ativo=%s, data_inicio=%s, data_fim=%s WHERE id=%s RETURNING *", (*values, int(data["id"])))
                 row = cur.fetchone()
                 if not row:
@@ -59,7 +60,7 @@ class handler(API):
     def do_DELETE(self):
         def action():
             route_id = int(parse_qs(urlparse(self.path).query)["id"][0])
-            with db() as conn, conn.cursor() as cur:
+            with closing(db()) as conn, conn, conn.cursor() as cur:
                 cur.execute("DELETE FROM rotas_monitoradas WHERE id=%s RETURNING id", (route_id,))
                 if not cur.fetchone():
                     raise ValueError("Rota não encontrada.")
